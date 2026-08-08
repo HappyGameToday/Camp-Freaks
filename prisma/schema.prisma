@@ -1,0 +1,453 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Enums ----------
+
+enum Role {
+  CAMPER
+  HOST
+  LENDER
+  ADMIN
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum PaymentStatus {
+  UNPAID
+  SIMULATED_SUCCESS
+  STRIPE_SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum RentalStatus {
+  REQUESTED
+  ACCEPTED
+  DECLINED
+  ACTIVE
+  RETURNED
+  CANCELLED
+  NO_SHOW
+}
+
+enum DangerLevel {
+  SAFE
+  CAUTION
+  DANGER
+  DEADLY
+}
+
+enum NewsCategory {
+  GEAR_RELEASE
+  COMMUNITY
+  COMPETITION
+  SAFETY_ALERT
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+enum SkillLevel {
+  ROOKIE
+  INTERMEDIATE
+  PROFESSIONAL
+}
+
+enum CampsiteDifficulty {
+  LV1
+  LV2
+  LV3
+}
+
+enum QuizStage {
+  GUIDE
+  ONBOARDING
+  LEVEL_UP
+}
+
+enum LevelUpStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// ---------- Users ----------
+
+model User {
+  id           String      @id @default(cuid())
+  email        String      @unique
+  passwordHash String
+  name         String
+  role         Role        @default(CAMPER)
+  skillLevel   SkillLevel? // null = onboarding quiz not yet taken; CAMPER-only concept
+  avatarUrl    String?
+  bio          String?
+  phone        String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  campsitesOwned   Campsite[]         @relation("HostCampsites")
+  bookings         Booking[]          @relation("CamperBookings")
+  gearListings     GearListing[]      @relation("LenderListings")
+  rentalBookings   RentalBooking[]    @relation("RenterRentals")
+  chatThreadsAsA   ChatThread[]       @relation("ThreadUserA")
+  chatThreadsAsB   ChatThread[]       @relation("ThreadUserB")
+  messagesSent     ChatMessage[]
+  quizAttempts     QuizAttempt[]
+  checklists       PackingChecklist[]
+  ordersPlaced     Order[]            @relation("CustomerOrders")
+  campExperiences  CampExperience[]
+  levelUpRequests  LevelUpRequest[]
+}
+
+// ---------- Campsite discovery & booking ----------
+
+model Campsite {
+  id                 String             @id @default(cuid())
+  hostId             String
+  host               User               @relation("HostCampsites", fields: [hostId], references: [id])
+  name               String
+  description        String
+  state              String
+  town               String
+  latitude           Float
+  longitude          Float
+  pricePerNightCents Int
+  maxGuests          Int
+  amenities          String // comma-separated, e.g. "toilet,water,firepit"
+  activities         String             @default("") // comma-separated, e.g. "hiking,swimming,fishing"
+  difficulty         CampsiteDifficulty @default(LV1)
+  coverImageUrl      String
+  images             CampsiteImage[]
+  tags               CampsiteTag[]
+  bookings           Booking[]
+  experiences        CampExperience[]
+  gearPickupListings GearListing[]      @relation("GearPickupCampsite")
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([state])
+}
+
+model CampsiteImage {
+  id         String   @id @default(cuid())
+  campsiteId String
+  campsite   Campsite @relation(fields: [campsiteId], references: [id], onDelete: Cascade)
+  url        String
+  sortOrder  Int      @default(0)
+}
+
+model Tag {
+  id        String        @id @default(cuid())
+  name      String        @unique // e.g. "RV-friendly", "Beginner", "Waterfall", "Family"
+  campsites CampsiteTag[]
+}
+
+model CampsiteTag {
+  campsiteId String
+  campsite   Campsite @relation(fields: [campsiteId], references: [id], onDelete: Cascade)
+  tagId      String
+  tag        Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([campsiteId, tagId])
+}
+
+model Booking {
+  id              String        @id @default(cuid())
+  campsiteId      String
+  campsite        Campsite      @relation(fields: [campsiteId], references: [id])
+  camperId        String
+  camper          User          @relation("CamperBookings", fields: [camperId], references: [id])
+  checkIn         DateTime
+  checkOut        DateTime
+  guestCount      Int
+  totalPriceCents Int
+  status          BookingStatus @default(PENDING)
+  payment         Payment?
+  createdAt       DateTime      @default(now())
+
+  @@index([campsiteId, checkIn, checkOut])
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  bookingId       String?       @unique
+  booking         Booking?      @relation(fields: [bookingId], references: [id])
+  orderId         String?       @unique
+  order           Order?        @relation(fields: [orderId], references: [id])
+  rentalId        String?       @unique
+  rental          RentalBooking? @relation(fields: [rentalId], references: [id])
+  amountCents     Int
+  shippingCents   Int           @default(0) // shop orders only; free once subtotal clears the threshold
+  buyerName       String?
+  buyerAddress    String?
+  cardBrand       String? // randomly generated for the simulation, e.g. "Visa"
+  cardLast4       String? // randomly generated for the simulation
+  status          PaymentStatus @default(UNPAID)
+  provider        String // "mock" | "stripe"
+  stripeSessionId String?
+  simulatedNote   String? // e.g. "Simulated — no Stripe keys configured"
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+// ---------- Gear rental marketplace ----------
+
+model GearListing {
+  id                String          @id @default(cuid())
+  lenderId          String
+  lender            User            @relation("LenderListings", fields: [lenderId], references: [id])
+  title             String
+  description       String
+  category          String // "Tent","Backpack","Stove","Sleeping Bag", etc.
+  dailyRateCents    Int
+  pickupCampsiteId  String? // gear is picked up in person at this campsite; null = not tied to a specific site
+  pickupCampsite    Campsite?       @relation("GearPickupCampsite", fields: [pickupCampsiteId], references: [id])
+  images            GearImage[]
+  rentals           RentalBooking[]
+  chatThreads       ChatThread[]
+  isActive          Boolean         @default(true)
+  createdAt         DateTime        @default(now())
+}
+
+model GearImage {
+  id        String      @id @default(cuid())
+  listingId String
+  listing   GearListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  url       String
+  sortOrder Int         @default(0)
+}
+
+model RentalBooking {
+  id              String       @id @default(cuid())
+  listingId       String
+  listing         GearListing  @relation(fields: [listingId], references: [id])
+  renterId        String
+  renter          User         @relation("RenterRentals", fields: [renterId], references: [id])
+  startDate       DateTime
+  endDate         DateTime
+  totalPriceCents Int
+  depositCents    Int          @default(0) // 20% no-show deposit, refunded on pickup or forfeited on no-show
+  status          RentalStatus @default(REQUESTED)
+  payment         Payment?
+  createdAt       DateTime     @default(now())
+
+  @@index([listingId, startDate, endDate])
+}
+
+// ---------- Chat ----------
+
+model ChatThread {
+  id        String        @id @default(cuid())
+  userAId   String
+  userA     User          @relation("ThreadUserA", fields: [userAId], references: [id])
+  userBId   String
+  userB     User          @relation("ThreadUserB", fields: [userBId], references: [id])
+  listingId String? // optional context: which gear listing this thread is about
+  listing   GearListing?  @relation(fields: [listingId], references: [id])
+  messages  ChatMessage[]
+  createdAt DateTime      @default(now())
+
+  @@unique([userAId, userBId, listingId])
+}
+
+model ChatMessage {
+  id        String     @id @default(cuid())
+  threadId  String
+  thread    ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User       @relation(fields: [senderId], references: [id])
+  body      String
+  readAt    DateTime?
+  createdAt DateTime   @default(now())
+
+  @@index([threadId, createdAt])
+}
+
+// ---------- Survival guide metadata (body lives in MDX files) ----------
+
+model SurvivalGuideEntry {
+  id            String         @id @default(cuid())
+  slug          String         @unique // matches content/survival/<slug>.mdx
+  title         String
+  category      String // "Water" | "Fire" | "Foraging" | "Wildlife" | "Regulations"
+  dangerLevel   DangerLevel    @default(SAFE)
+  summary       String
+  coverImageUrl String
+  quizQuestions QuizQuestion[]
+  createdAt     DateTime       @default(now())
+}
+
+// ---------- Quizzes ----------
+
+model QuizQuestion {
+  id           String              @id @default(cuid())
+  guideEntryId String?
+  guideEntry   SurvivalGuideEntry? @relation(fields: [guideEntryId], references: [id])
+  stage        QuizStage           @default(GUIDE) // GUIDE = tied to a guideEntryId; ONBOARDING/LEVEL_UP = skill assessment, guideEntryId null
+  prompt       String
+  explanation  String // shown after answering, reinforces safety learning
+  choices      QuizChoice[]
+  createdAt    DateTime            @default(now())
+
+  @@index([stage])
+}
+
+model QuizChoice {
+  id         String       @id @default(cuid())
+  questionId String
+  question   QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  label      String
+  isCorrect  Boolean      @default(false)
+}
+
+model QuizAttempt {
+  id             String         @id @default(cuid())
+  userId         String
+  user           User           @relation(fields: [userId], references: [id])
+  stage          QuizStage      @default(GUIDE)
+  score          Int
+  totalQuestions Int
+  resultLevel    SkillLevel? // only set for ONBOARDING/LEVEL_UP attempts
+  answersJson    String // JSON: [{questionId, choiceId, correct}]
+  levelUpRequest LevelUpRequest?
+  createdAt      DateTime       @default(now())
+}
+
+// ---------- Smart checklist ----------
+
+model PackingChecklist {
+  id                 String   @id @default(cuid())
+  userId             String
+  user               User     @relation(fields: [userId], references: [id])
+  campsiteId         String? // optional link if generated for a specific campsite/booking
+  tripDurationDays    Int
+  weatherSummaryJson String // snapshot of the Open-Meteo signals used, for transparency/debugging
+  itemsJson          String // JSON array of {category, item, reason, checked}
+  createdAt          DateTime @default(now())
+}
+
+// ---------- Skill progression & camping showcases (community feed) ----------
+
+model CampExperience {
+  id             String                 @id @default(cuid())
+  userId         String
+  user           User                   @relation(fields: [userId], references: [id])
+  campsiteId     String?
+  campsite       Campsite?              @relation(fields: [campsiteId], references: [id])
+  title          String
+  story          String
+  experienceDate DateTime
+  images         CampExperienceImage[]
+  createdAt      DateTime               @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model CampExperienceImage {
+  id           String         @id @default(cuid())
+  experienceId String
+  experience   CampExperience @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+  url          String
+  sortOrder    Int            @default(0)
+}
+
+model LevelUpRequest {
+  id            String        @id @default(cuid())
+  userId        String
+  user          User          @relation(fields: [userId], references: [id])
+  proposedLevel SkillLevel
+  quizAttemptId String        @unique
+  quizAttempt   QuizAttempt   @relation(fields: [quizAttemptId], references: [id])
+  status        LevelUpStatus @default(PENDING)
+  adminNote     String?
+  createdAt     DateTime      @default(now())
+  reviewedAt    DateTime?
+
+  @@index([status])
+}
+
+// ---------- Camping News ----------
+
+model NewsArticle {
+  id            String       @id @default(cuid())
+  slug          String       @unique
+  title         String
+  category      NewsCategory
+  region        String // "Malaysia" | "International"
+  summary       String
+  body          String // markdown-flavored text, rendered via next-mdx-remote/rsc from this DB string
+  coverImageUrl String
+  authorName    String
+  publishedAt   DateTime     @default(now())
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([category])
+  @@index([publishedAt])
+}
+
+// ---------- Shop ----------
+
+model Product {
+  id          String         @id @default(cuid())
+  name        String
+  brand       String
+  category    String
+  description String
+  priceCents  Int
+  stock       Int            @default(0)
+  images      ProductImage[]
+  orderItems  OrderItem[]
+  isActive    Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([brand])
+  @@index([category])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  sortOrder Int     @default(0)
+}
+
+model Order {
+  id         String      @id @default(cuid())
+  userId     String
+  user       User        @relation("CustomerOrders", fields: [userId], references: [id])
+  totalCents Int
+  status     OrderStatus @default(PENDING)
+  items      OrderItem[]
+  payment    Payment?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+}
+
+model OrderItem {
+  id             String  @id @default(cuid())
+  orderId        String
+  order          Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product @relation(fields: [productId], references: [id])
+  quantity       Int
+  unitPriceCents Int // snapshot price at time of order
+}

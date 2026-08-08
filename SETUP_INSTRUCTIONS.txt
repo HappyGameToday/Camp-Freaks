@@ -1,0 +1,62 @@
+Camp Freaks — Setup Instructions
+=================================
+
+This is a Next.js web application with a local database already filled with
+real demo data (57 campsites, demo accounts, bookings, etc.) — you do not
+need to add any data yourself, it's all included in this folder already.
+
+REQUIREMENT: Node.js must be installed on this computer first.
+  - Check by opening a terminal and running: node -v
+  - If that fails, download and install Node.js (LTS version) from:
+    https://nodejs.org
+  - Then come back and continue below.
+
+HOW TO RUN IT
+-------------
+
+Option A — Double-click launcher (easiest):
+  - On Mac: double-click "start-mac.command"
+    (If macOS blocks it: right-click the file, choose "Open", then
+    confirm "Open" in the security prompt. This is only needed the first time.)
+  - On Windows: double-click "start-windows.bat"
+
+Option B — Manual (if double-click doesn't work):
+  1. Open a terminal / command prompt in this folder.
+  2. Run:  npm install
+  3. Run:  npx prisma generate
+  4. Run:  npm run dev
+  5. Open a browser to:  http://localhost:3000
+
+Either way, the first run will take a minute or two while it installs
+dependencies. After that, the terminal window will show "Ready" and you
+can browse to http://localhost:3000 in any browser.
+
+To stop the server, close the terminal window (or press Ctrl+C in it).
+
+DEMO ACCOUNTS
+-------------
+Shown directly on the /login page. Shared password for all: password123
+
+  Role    | Email
+  --------|---------------------------
+  Admin   | admin@campfreaks.demo
+  Camper  | camper@campfreaks.demo
+  Host    | host@campfreaks.demo
+  Lender  | lender@campfreaks.demo
+
+VIEWING THE RAW DATABASE (optional)
+------------------------------------
+To inspect every table directly (not just through the app), run this in
+the same folder after the app has started once:
+
+  npx prisma studio
+
+This opens a database browser at http://localhost:5555
+
+NOTES
+-----
+- All payment/checkout flows are simulated — no real charges occur anywhere
+  in this application, by design (disclosed on the /about page).
+- If port 3000 is already in use by something else on this computer, Next.js
+  will automatically pick the next available port (e.g. 3001) and print the
+  correct URL in the terminal.
