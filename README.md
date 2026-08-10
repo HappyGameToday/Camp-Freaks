@@ -111,7 +111,7 @@ area. `src/lib/booking/`, `src/lib/checklist/`, `src/lib/skill-quiz/`, `src/lib/
 enums. `prisma/seed.ts` — demo accounts, 57 campsites, gear, survival guides, quiz banks.
 `content/survival/` — MDX guide text. `public/uploads/` — locally stored showcase photos.
 
-## Deployment ok
+## Deployment 
 
 Deployed on [Vercel](https://vercel.com), connected to this GitHub repository — every push to
 `main` triggers a new production deployment. Environment variables (`DATABASE_URL`, `AUTH_SECRET`,
